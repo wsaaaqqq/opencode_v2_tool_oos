@@ -34,7 +34,7 @@ This is the **OpenCode v2** successor to [oos for OpenCode v1](https://github.co
 
 ## Install
 
-Install the [OpenCode v2 CLI](https://opencode.ai/docs/) first. On Windows, OpenCode Desktop v2 can also be detected through its bundled CLI. Match the package to your OS and CPU. The cross-platform packages are available starting with `v1.1.0`.
+Install the [OpenCode v2 CLI](https://opencode.ai/docs/) first. On Windows, OpenCode Desktop v2 can also be detected through its bundled CLI. Match the package to your OS and CPU. The cross-platform packages are available starting with `v1.1.1`.
 
 | OS | x86-64 / Intel | ARM64 / Apple silicon |
 |---|---|---|

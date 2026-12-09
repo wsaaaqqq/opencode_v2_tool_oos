@@ -225,13 +225,14 @@ func TestBatchConfirmationsAndSnapshots(t *testing.T) {
 		t.Fatal("wrong batch targets")
 	}
 
-	// Small opens start immediately. More than five tabs needs a second Enter.
+	// Test batch confirmation independently of whether the host can open tabs.
+	// Enter on a headless host takes a separate current-terminal fallback path.
 	for _, count := range []int{1, 2, 5, 6} {
 		m = selectionModel(count, 0)
 		for i := 1; i < count; i++ {
 			m, _ = press(m, tea.KeyShiftDown)
 		}
-		m, cmd = press(m, tea.KeyEnter)
+		cmd = m.requestAction("open")
 		if count <= bulkOpenConfirmLimit {
 			if cmd == nil || m.batch == nil || len(m.batch.targets) != count {
 				t.Fatalf("open %d should start immediately", count)
@@ -240,7 +241,7 @@ func TestBatchConfirmationsAndSnapshots(t *testing.T) {
 			if cmd != nil || m.pendingAction != "open" || m.batch != nil {
 				t.Fatal("large open did not ask for confirmation")
 			}
-			m, cmd = press(m, tea.KeyEnter)
+			cmd = m.requestAction("open")
 			if cmd == nil || m.batch == nil || len(m.batch.targets) != count {
 				t.Fatal("second Enter did not start the confirmed open")
 			}

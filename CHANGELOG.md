@@ -1,10 +1,11 @@
-## v1.1.0 — Native Windows, macOS and Linux
+## v1.1.1 — Native Windows, macOS and Linux
 
 - Added native Windows, macOS and Linux builds for amd64 and arm64. Windows packages also include the Linux executable for WSL.
 - Windows prefers WSL on first launch and remembers the selected environment. `oos -d` lists OpenCode v2 installations; `oos -d <number>` switches using the latest list.
 - Windows discovery includes the CLI bundled with OpenCode Desktop, even when it is not on PATH.
 - Added platform-specific terminal and clipboard support. On Linux without a desktop launcher, a single session can open in the current terminal and return to search on exit.
 - Detect the session database through OpenCode v2 and keep searches and actions in the selected environment.
+- Batch confirmation tests now run without assuming that a desktop terminal is available.
 
 See the [installation guide](https://github.com/wsaaaqqq/opencode_v2_tool_oos#install) and use `checksums.txt` to verify downloads.
 
