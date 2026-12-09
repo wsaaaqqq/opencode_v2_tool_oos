@@ -3,6 +3,10 @@
 > Find any OpenCode v2 session across all projects and resume it instantly — type keywords, Enter to continue the conversation. A Go TUI session finder for Windows + WSL.
 
 <p align="center">
+  <img src="demo.gif" alt="oos for OpenCode v2 demo: search across projects, select multiple sessions, and view user questions">
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/go-%2300ADD8.svg?style=flat&logo=go&logoColor=white" alt="Go">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%2B%20WSL-lightgrey" alt="Windows + WSL">
