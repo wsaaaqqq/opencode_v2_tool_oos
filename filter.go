@@ -38,7 +38,7 @@ func sessionContains(s Session, kw string) bool {
 		strings.Contains(strings.ToLower(s.Title), kw) ||
 		strings.Contains(strings.ToLower(s.Slug), kw) ||
 		strings.Contains(strings.ToLower(s.Directory), kw) ||
-		strings.Contains(strings.ToLower(toWindowsPath(s.Directory)), kw) ||
+		strings.Contains(strings.ToLower(displayProjectPath(s.Directory)), kw) ||
 		strings.Contains(strings.ToLower(s.ModelID), kw) ||
 		strings.Contains(strings.ToLower(s.Agent), kw) ||
 		strings.Contains(strings.ToLower(s.FirstUserMsg), kw)

@@ -33,6 +33,9 @@ type UserQuestion struct {
 // dbPath returns the OpenCode v2 database path. OPENCODE_DB is honored the
 // same way OpenCode honors it; relative values resolve under the data dir.
 func dbPath() string {
+	if path := openCodePath("db"); path != "" {
+		return path
+	}
 	home, _ := os.UserHomeDir()
 	dataHome := os.Getenv("XDG_DATA_HOME")
 	if dataHome == "" {

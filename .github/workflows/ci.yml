@@ -11,7 +11,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -22,4 +27,4 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Build
-        run: CGO_ENABLED=0 go build -trimpath -o oos-linux .
+        run: go build -trimpath .

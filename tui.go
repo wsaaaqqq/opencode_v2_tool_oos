@@ -291,11 +291,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.notice += "; question copied to clipboard"
 			}
 			m.noticeOK = true
+			if !newTerminalAvailable() {
+				cmd, err := sessionCommand(Session{ID: msg.forkedID, Directory: msg.session.Directory})
+				if err != nil {
+					m.notice += "; " + err.Error()
+					m.noticeOK = false
+					return m, nil
+				}
+				return m, runInCurrentTerminal(cmd)
+			}
 		}
 		return m, nil
 
 	case dbErrMsg:
-		m.err = msg.err
+		m.err = databaseError(msg.err)
 		m.ready = true
 		m.sessionsDone = true
 		m.msgsDone = true
@@ -304,6 +313,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case batchItemDoneMsg:
 		cmd := m.finishBatchItem(msg)
 		return m, cmd
+
+	case terminalDoneMsg:
+		if msg.err != nil {
+			m.notice = fmt.Sprintf("Terminal: %v", msg.err)
+			m.noticeOK = false
+		}
+		return m, nil
 
 	case tea.KeyMsg:
 		if m.questionMode != 0 {
@@ -356,11 +372,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Alt && len(msg.Runes) > 0 && (msg.Runes[0] == 'm' || msg.Runes[0] == 'M') {
-			id := ""
-			if m.cursor >= 0 && m.cursor < len(m.filtered) {
-				id = m.filtered[m.cursor].ID
+			cmd, err := monitorCommand(m.dbPath, m.focusedID())
+			if err == nil {
+				if !newTerminalAvailable() {
+					return m, runInCurrentTerminal(cmd)
+				}
+				err = launchTerminal(cmd)
 			}
-			if err := spawnMonitor(id); err != nil {
+			if err != nil {
 				m.notice = fmt.Sprintf("Spawn monitor: %v", err)
 				m.noticeOK = false
 			}
@@ -375,6 +394,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case tea.KeyEnter:
+			if !newTerminalAvailable() {
+				targets := m.actionTargets()
+				if len(targets) == 1 {
+					cmd, err := sessionCommand(targets[0])
+					if err == nil {
+						return m, runInCurrentTerminal(cmd)
+					}
+					m.notice, m.noticeOK = err.Error(), false
+				} else if len(targets) > 1 {
+					m.notice = "Batch open requires a supported desktop terminal or tmux"
+					m.noticeOK = false
+				}
+				return m, nil
+			}
 			cmd := m.requestAction("open")
 			return m, cmd
 
@@ -752,6 +785,7 @@ func (m model) renderSearchBar() string {
 	if !m.sessionsDone || !m.msgsDone {
 		tag = "last 100 session loaded"
 	}
+	tag = environmentLabel() + " | " + tag
 
 	searchStyle := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -763,8 +797,7 @@ func (m model) renderSearchBar() string {
 		Foreground(lipgloss.Color("240")).
 		Render(" " + tag)
 
-	// reserve room for the longest tag ("last 100 session loaded", 23 cols)
-	inputWidth := m.width - 26
+	inputWidth := m.width - lipgloss.Width(tag) - 5
 	if inputWidth < 20 {
 		inputWidth = 20
 	}
@@ -839,6 +872,9 @@ func formatDir(dir string, maxCols int) string {
 			result = full
 			continue
 		}
+		if parent == "" {
+			break
+		}
 		abbrev := string([]rune(parent)[0]) + "/" + result
 		if displayWidth(abbrev) <= avail {
 			result = abbrev
@@ -865,7 +901,7 @@ func (m model) renderItemRow(s Session, selected bool, keywords []string) string
 		cursor += mark
 		dirWidth -= lipgloss.Width(mark)
 	}
-	titleText := formatDir(toWindowsPath(s.Directory), dirWidth)
+	titleText := formatDir(displayProjectPath(s.Directory), dirWidth)
 	titleText = highlightMatches(titleText, keywords, selected)
 
 	msgText := buildMsgColumn(s.FirstUserMsg, m.allMsgs[s.ID], keywords)

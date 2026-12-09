@@ -24,16 +24,23 @@ jobs:
       - name: Build release assets
         env:
           CGO_ENABLED: "0"
-          GOOS: linux
-          GOARCH: amd64
         run: |
-          mkdir -p dist
+          mkdir -p dist staging
           version="${GITHUB_REF_NAME#v}"
-          go build -trimpath -ldflags="-s -w -X main.version=$version" -o dist/oos_linux_amd64 .
+          flags="-s -w -X main.version=$version"
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="$flags" -o "dist/oos_linux_$arch" .
+            GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags="$flags" -o "dist/oos_darwin_$arch" .
+            GOOS=windows GOARCH="$arch" go build -trimpath -ldflags="$flags" -o staging/oos.exe .
+            cp LICENSE "dist/oos_linux_$arch" staging/
+            (cd staging && zip -j "../dist/oos_windows_$arch.zip" oos.exe "oos_linux_$arch" LICENSE)
+          done
           sed 's/\r$//; s/$/\r/' oos.cmd > dist/oos.cmd
           cd dist
-          sha256sum oos_linux_amd64 oos.cmd > checksums.txt
+          sha256sum oos_* oos.cmd > checksums.txt
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag
+        run: |
+          git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > release-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md

@@ -122,7 +122,7 @@ func projectPaths(sessions []Session) []string {
 	seen := make(map[string]bool)
 	var paths []string
 	for _, s := range sessions {
-		p := toWindowsPath(s.Directory)
+		p := displayProjectPath(s.Directory)
 		key := p
 		if isWindowsPath(p) {
 			p = strings.ReplaceAll(p, "/", "\\")

@@ -1,6 +1,6 @@
 # oos — OpenCode v2 Session Finder
 
-> Find any OpenCode v2 session across all projects and resume it instantly — type keywords, Enter to continue the conversation. A Go TUI session finder for Windows + WSL.
+> Find any OpenCode v2 session across all projects and resume it instantly — type keywords, Enter to continue the conversation. A Go TUI session finder for Windows, WSL, macOS and Linux.
 
 <p align="center">
   <img src="demo.gif" alt="oos for OpenCode v2 demo: search across projects, select multiple sessions, and view user questions">
@@ -9,7 +9,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/go-%2300ADD8.svg?style=flat&logo=go&logoColor=white" alt="Go">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%2B%20WSL-lightgrey" alt="Windows + WSL">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20WSL%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="Windows, WSL, macOS and Linux">
   <a href="https://github.com/wsaaaqqq/opencode_v2_tool_oos/releases/latest"><img src="https://img.shields.io/github/v/release/wsaaaqqq/opencode_v2_tool_oos" alt="Latest release"></a>
 </p>
 
@@ -17,9 +17,9 @@
 
 You discussed a bug fix weeks ago, across several projects. Instead of opening each project and scrolling through its sessions, run `oos`, search once, and press Enter to resume the right conversation.
 
-This is the **OpenCode v2 / Windows + WSL** successor to [oos for OpenCode v1](https://github.com/wsaaaqqq/oos). The tool version starts at **v1.0.0**; “v2” refers to the OpenCode version it supports.
+This is the **OpenCode v2** successor to [oos for OpenCode v1](https://github.com/wsaaaqqq/oos). “v2” refers to the OpenCode version it supports.
 
-跨项目搜索 OpenCode **v2** 的用户提问和助手正文，回车在 Windows Terminal 新标签页继续。搜索程序运行在 WSL，Windows CMD 使用 `oos.cmd` 启动。
+跨项目搜索 OpenCode **v2** 的用户提问和助手正文。Windows CMD 可直接运行 `oos`，优先检测 WSL，也支持 Windows 原生 OpenCode；macOS、Linux 直接使用本机 OpenCode。
 
 ## Features
 
@@ -29,48 +29,55 @@ This is the **OpenCode v2 / Windows + WSL** successor to [oos for OpenCode v1](h
 - **Batch actions**: Shift+↑/↓ range selection, batch open/delete, deduplicated project-path copying.
 - **Question picker**: Alt+S lists all user questions; copy a question or fork at it.
 - **Live monitor**: one session with its subagents, or all top-level sessions.
-- **Read-only search**: SQLite reads stay inside WSL; delete and fork use OpenCode's v2 API.
+- **Read-only search**: SQLite stays in the selected environment; delete and fork use OpenCode's v2 API.
 - 中文搜索、路径显示和剪贴板复制。
 
 ## Install
 
-**Requirements:** Windows with WSL, OpenCode v2 installed in that WSL distribution, and WSL Windows interop enabled. Windows Terminal is recommended; the tool falls back to a new CMD window when Terminal is unavailable.
+Install the [OpenCode v2 CLI](https://opencode.ai/docs/) first. On Windows, OpenCode Desktop v2 can also be detected through its bundled CLI. Match the package to your OS and CPU. The cross-platform packages are available starting with `v1.1.0`.
 
-The first release provides a **Linux amd64** binary for x86-64 WSL, not a native Windows `.exe`. Other architectures and non-WSL desktop environments are not release targets yet. It was tested with OpenCode v2.2.7 on Debian WSL.
+| OS | x86-64 / Intel | ARM64 / Apple silicon |
+|---|---|---|
+| Windows | `oos_windows_amd64.zip` | `oos_windows_arm64.zip` |
+| macOS | `oos_darwin_amd64` | `oos_darwin_arm64` |
+| Linux / WSL | `oos_linux_amd64` | `oos_linux_arm64` |
 
-| Asset | Download |
-|---|---|
-| WSL Linux amd64 binary | [oos_linux_amd64](https://github.com/wsaaaqqq/opencode_v2_tool_oos/releases/latest/download/oos_linux_amd64) |
-| Windows CMD launcher | [oos.cmd](https://github.com/wsaaaqqq/opencode_v2_tool_oos/releases/latest/download/oos.cmd) |
-| SHA-256 checksums | [checksums.txt](https://github.com/wsaaaqqq/opencode_v2_tool_oos/releases/latest/download/checksums.txt) |
+See [Releases](https://github.com/wsaaaqqq/opencode_v2_tool_oos/releases) for downloads and `checksums.txt`.
 
-### 1. Install the binary inside WSL
+### Windows CMD (native or WSL)
 
-Download `oos_linux_amd64` and `checksums.txt` into the same WSL directory, then:
+Extract the entire Windows zip to a directory on `PATH`. Keep `oos.exe` and its Linux companion together; WSL runs that companion in the selected distribution. If an older `oos.exe` or `oos.cmd` is earlier on `PATH`, move or rename it.
 
-```bash
-grep '  oos_linux_amd64$' checksums.txt | sha256sum -c -
-install -Dm755 oos_linux_amd64 "$HOME/.local/bin/oos"
+```bat
+oos
+oos -d
+oos -d 2
+```
+
+On first launch, `oos` checks the default WSL distribution first, then other installed distributions, then native Windows. It saves the first OpenCode v2 environment found and reuses it on subsequent runs. WSL detection checks each distribution's default user; the selected distribution and user are pinned.
+
+`oos -d` (also `oos --detect`) lists detected v2 installations, marks the current environment and prints numbered switch commands. It does not change the current selection. `oos -d 2` validates and saves entry `2` from the last list. If the saved environment stops working, run `oos -d` and select an available entry; `oos` does not silently change databases. Settings live in `%APPDATA%\oos`.
+
+### macOS, Linux and direct use inside WSL
+
+Rename the downloaded binary to `oos`, make it executable and place it on `PATH`. For example, with the Apple silicon build:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m 755 oos_darwin_arm64 "$HOME/.local/bin/oos"
 "$HOME/.local/bin/oos" -v
 ```
 
-### 2. Add the Windows command
+| Environment | Session windows and clipboard |
+|---|---|
+| Windows native | Separate console; Windows clipboard |
+| WSL | Windows Terminal, or a separate console via PowerShell; Windows clipboard. Requires Windows interop for these features. |
+| macOS | Terminal.app via AppleScript (may prompt for automation permission); `pbcopy` |
+| Linux | tmux, GNOME Terminal, Konsole, Kitty, Alacritty, WezTerm, Xfce Terminal or xterm; `wl-copy`, `xclip` or `xsel` |
 
-Download `oos.cmd` and place it in a Windows directory on your `PATH`.
+On a Linux terminal without a supported launcher, single-session open and monitor use the current terminal and return to search afterward. Batch open requires a launcher.
 
-The supplied launcher uses a root WSL account by default:
-
-```bat
-@echo off
-chcp 65001 >nul
-wsl.exe -e /root/.local/bin/oos %*
-```
-
-**If your WSL user is not root**, change `/root/.local/bin/oos` to the absolute path printed by `echo "$HOME/.local/bin/oos"` in WSL. The launcher and OpenCode must run in the **same WSL distribution and user account**. For a non-default distribution/user, add `-d <distribution> -u <user>` to `wsl.exe`.
-
-If the v1 command is still installed, rename that `oos.exe` to `ooss.exe` so the new `oos.cmd` is not shadowed. The two tools use their own OpenCode environments; this project does not migrate v1 databases.
-
-### 3. Search from Windows CMD
+### Usage
 
 ```bat
 oos
@@ -81,8 +88,6 @@ oos -m
 oos -m ses_xxxxxxxx
 oos -v
 ```
-
-When opening sessions in Windows-mounted project directories, the tool reuses `oo` if that command is available, preserving your existing OpenCode launcher setup. Otherwise it starts the WSL OpenCode executable directly. The new tab stays open after OpenCode exits.
 
 ## Keyboard Shortcuts
 
@@ -128,7 +133,7 @@ Refreshes every 2 seconds. Single-session mode includes its subagent sessions; g
 
 ## How It Works
 
-Reads `~/.local/share/opencode/opencode.db` from **inside WSL**, using the v2 `session_v2` and `session_message` tables. `OPENCODE_DB`, `XDG_DATA_HOME` and `--db <path>` allow alternate database locations. All searching happens in memory after loading.
+Locates the database with `opencode debug paths db`, using the v2 `session_v2` and `session_message` tables. `--db <path>` can specify another database; for WSL mode use a WSL path. All searching happens in memory after loading.
 
 | Stage | Data |
 |---|---|
@@ -141,13 +146,14 @@ The database schema is version-dependent. Unsupported future schemas may require
 
 ## Build & Test
 
-Requires **Go 1.25+**. In WSL:
+Requires **Go 1.25+**. On Linux or macOS:
 
 ```bash
 go test ./...
 go vet ./...
-CGO_ENABLED=0 go build -trimpath -o oos-linux .
-install -Dm755 oos-linux "$HOME/.local/bin/oos"
+CGO_ENABLED=0 go build -trimpath -o oos .
+mkdir -p "$HOME/.local/bin"
+install -m 755 oos "$HOME/.local/bin/oos"
 ```
 
 Selection/batch tests use synthetic data and stub workers. Optional database integration tests are read-only:
@@ -155,6 +161,8 @@ Selection/batch tests use synthetic data and stub workers. Optional database int
 ```bash
 OOS_TEST_DB="$HOME/.local/share/opencode/opencode.db" go test ./...
 ```
+
+On Windows, build `oos.exe` with `go build -trimpath -o oos.exe .`. To use WSL mode from a source build, also put the matching `GOOS=linux` build (`oos_linux_amd64` or `oos_linux_arm64`) next to the `.exe`.
 
 Automatic upgrading is not implemented yet; download a newer release or rebuild to update.
 

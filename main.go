@@ -3,81 +3,90 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
-var version = "1.0.0"
+var version = "1.1.0"
 
 func main() {
 	args := os.Args[1:]
-	dbFile := dbPath()
+	if err := run(args); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "-h", "--help":
+			printUsage()
+			return nil
+		case "-v", "--version":
+			fmt.Println("oos", version)
+			return nil
+		case "--upgrade":
+			fmt.Fprintln(os.Stderr, "This build has no auto-upgrade; install a newer release.")
+			return nil
+		}
+	}
+	if handled, err := platformStartup(args); handled || err != nil {
+		return err
+	}
+
+	var dbFile, sessionID string
 	printMode := false
+	monitor := false
 	var positional []string
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "-h", "--help":
-			printUsage()
-			return
-		case "-v", "--version":
-			fmt.Println("oos", version)
-			return
-		case "--upgrade":
-			fmt.Fprintln(os.Stderr, "This build has no auto-upgrade; rebuild from the source project.")
-			return
 		case "--db":
 			if i+1 >= len(args) {
-				fmt.Fprintln(os.Stderr, "--db requires a path")
-				os.Exit(1)
+				return fmt.Errorf("--db requires a path")
 			}
 			i++
 			dbFile = args[i]
 		case "--print":
 			printMode = true
 		case "-m":
-			sessionID := ""
+			monitor = true
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				sessionID = args[i+1]
 				i++
 			}
-			if err := checkDB(dbFile); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			if err := runMonitor(dbFile, sessionID); err != nil {
-				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-				os.Exit(1)
-			}
-			return
 		default:
 			positional = append(positional, args[i])
 		}
 	}
 
+	if dbFile == "" {
+		dbFile = dbPath()
+	}
 	if err := checkDB(dbFile); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return databaseError(err)
+	}
+	dbFile, err := filepath.Abs(dbFile)
+	if err != nil {
+		return err
+	}
+	if monitor {
+		return runMonitor(dbFile, sessionID)
 	}
 
 	query := strings.Join(positional, " ")
 	if printMode {
-		if err := runPrint(dbFile, query, 30); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
-		}
-		return
+		return runPrint(dbFile, query, 30)
 	}
-
-	if _, err := runTUI(dbFile, query); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
-	}
+	_, err = runTUI(dbFile, query)
+	return err
 }
 
 func checkDB(dbFile string) error {
 	if dbFile == ":memory:" {
-		return nil
+		return fmt.Errorf("an in-memory OpenCode database cannot be read by oos")
 	}
 	if _, err := os.Stat(dbFile); err != nil {
 		return fmt.Errorf("database not found: %s", dbFile)
@@ -94,9 +103,10 @@ Usage:
   oos --print [keywords...]  print matching sessions and exit
   oos --db <path>            use a specific database
   oos -v                     show version
+  oos -d, --detect            list OpenCode v2 environments (Windows)
+  oos -d <number>             save an environment from the latest list (Windows)
 
-Keywords are space-separated AND terms. Prefix a term with ! to exclude it.
-On Windows run the oos.cmd wrapper; it starts this binary inside WSL.`)
+Keywords are space-separated AND terms. Prefix a term with ! to exclude it.`)
 }
 
 func runPrint(dbFile, query string, limit int) error {
@@ -119,7 +129,7 @@ func runPrint(dbFile, query string, limit int) error {
 		text = oneLine(text)
 		fmt.Printf("%s\t%s\t%s\t%s\n",
 			time.UnixMilli(s.TimeUpdated).Format("2006-01-02 15:04"),
-			toWindowsPath(s.Directory),
+			displayProjectPath(s.Directory),
 			s.Title,
 			truncateCols(text, 120),
 		)

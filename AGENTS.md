@@ -1,8 +1,8 @@
 # oos v2 — OpenCode v2 session finder
 
-Single-binary Go TUI that searches every OpenCode **v2** session and resumes it
-in a new Windows Terminal tab. The binary runs inside WSL (Debian) and is
-started from Windows CMD by `oos.cmd`.
+Go TUI that searches OpenCode **v2** sessions on Linux, macOS, Windows and WSL.
+The Windows executable manages environment selection; in WSL mode it runs the
+bundled Linux executable inside the chosen distribution and user account.
 
 ## Commands
 
@@ -46,17 +46,17 @@ selection.go        — Shift+arrow range selection by session ID, action target
 batch.go            — confirmed sequential open/delete jobs and retry state
 monitor.go          — live message monitor (2s refresh)
 opencode_api.go     — v2 HTTP API: delete, fork, service discovery
-open_session_linux.go — WSL→Windows interop: wt.exe / cmd.exe / clip.exe
+platform_windows.go — WSL/native discovery, saved choice and WSL dispatch
+terminal*.go        — platform terminal launchers and current-console fallback
 paths.go            — /mnt/c ↔ C:\ path conversion
 main.go             — flags, entrypoint
 ```
 
-All files are `package main`. The binary is **Linux**; Windows only provides
-`oos.cmd`, which runs `wsl.exe -e /root/.local/bin/oos %*`.
+All files are `package main`. Platform-specific files use Go OS suffixes.
 
 ## Database details
 
-Path: `~/.local/share/opencode/opencode.db` (respects `OPENCODE_DB`).
+Path: `opencode debug paths db` (respects `OPENCODE_DB`), or `--db`.
 Opened read-only with `PRAGMA query_only=ON` and one connection.
 
 V2 tables (the V1 `session` / `message` / `part` tables no longer exist):
@@ -119,12 +119,10 @@ TUI input. Do not auto-submit the question.
 
 ## Windows interop
 
-- Window/tab: `wt.exe -w 0 nt -d <C:\dir> cmd.exe /k oo -s <id>` for `/mnt/*`
-  project directories. This reuses the user's `oo.cmd` (UTF-8, proxy, sing-box)
-  and keeps the tab open after OpenCode exits.
-- Non-`/mnt` dirs: `wt.exe -w 0 nt cmd.exe /k wsl.exe --cd <dir> -e <opencode> -s <id>`.
+- WSL opens Windows Terminal tabs (PowerShell starts a new console when
+  Terminal is missing) with an explicit distribution and user. Do not route
+  this through a Windows launcher that may choose a different environment.
 - `wt.exe` is located via `%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe`.
-- Fallback when `wt.exe` is missing: `cmd.exe /c start "" cmd.exe /k ...`.
 - Clipboard: `clip.exe` fed UTF-16LE (no BOM; a BOM becomes a leading
   zero-width character when pasted). `atotto/clipboard` does not work in a WSL
   console (no X11).
@@ -175,9 +173,11 @@ for the sequential scan on a 3GB database.
 
 ## Deployment
 
-- Linux binary: `$HOME/.local/bin/oos` inside the same WSL account as OpenCode.
-- Windows wrapper: `oos.cmd` in a Windows PATH directory. The supplied wrapper
-  defaults to `/root/.local/bin/oos`; edit it for other users/distributions.
+- Linux/macOS binary: install as `oos` on `PATH`.
+- Windows: keep `oos.exe` and its architecture-matched Linux binary together.
+- `oos -d` writes a numbered snapshot without changing the active selection;
+  `oos -d <number>` validates the saved entry before switching. Regular
+  launches use the pinned WSL distro/user or Windows executable.
 - To coexist with the original V1 tool, rename its `oos.exe` to `ooss.exe`.
 
 ## Release
@@ -185,8 +185,8 @@ for the sequential scan on a 3GB database.
 - Repository: `wsaaaqqq/opencode_v2_tool_oos`, MIT, first version `v1.0.0`.
 - Do not tag, push or publish unless the user explicitly asks.
 - CI runs build, vet and synthetic-data tests on main/PRs.
-- Pushing an annotated `v*` tag triggers release.yml: tests, Linux amd64 build,
-  CRLF Windows launcher and SHA-256 checksums. Release notes come from the tag.
+- Pushing an annotated `v*` tag triggers release.yml: tests, Linux/macOS binaries
+  and Windows zip bundles for amd64 and arm64, plus SHA-256 checksums.
 - Never include databases, credentials, session dumps or local build artifacts
   in commits. Release binaries belong in Release assets, not Git history.
 
@@ -195,8 +195,7 @@ for the sequential scan on a 3GB database.
 - Do not build with GOOS unset. The Windows Go toolchain defaults to
   `windows/amd64`; `WSLENV` or `cmd.exe /c set GOOS=linux` is required. A PE
   binary will otherwise be produced and `os.Stat("/root/...")` fails.
-- The TUI is a Linux binary started through `wsl.exe`; run it from a real
-  terminal (Windows Terminal or conhost), not a non-interactive pipe.
+- Run the TUI in a real terminal; use `--print` for non-interactive output.
 - Do not write to the database. All mutations go through the v2 API.
 - Delete/fork tests must not touch real sessions; create a throwaway session or
   fork and delete it immediately.

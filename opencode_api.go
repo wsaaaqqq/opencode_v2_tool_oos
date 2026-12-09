@@ -24,6 +24,9 @@ type serviceState struct {
 }
 
 func serviceStatePath() string {
+	if path := openCodePath("state"); path != "" && path != ":memory:" {
+		return filepath.Join(path, "service.json")
+	}
 	home, _ := os.UserHomeDir()
 	stateHome := os.Getenv("XDG_STATE_HOME")
 	if stateHome == "" {
@@ -32,8 +35,8 @@ func serviceStatePath() string {
 	return filepath.Join(stateHome, "opencode", "service.json")
 }
 
-func readServiceState() (*serviceState, error) {
-	raw, err := os.ReadFile(serviceStatePath())
+func readServiceState(path string) (*serviceState, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +104,8 @@ func (st *serviceState) healthy() bool {
 
 // ensureService returns a healthy background service, starting it if needed.
 func ensureService() (*serviceState, error) {
-	if st, err := readServiceState(); err == nil && st.healthy() {
+	path := serviceStatePath()
+	if st, err := readServiceState(path); err == nil && st.healthy() {
 		return st, nil
 	}
 
@@ -120,7 +124,7 @@ func ensureService() (*serviceState, error) {
 	deadline := time.Now().Add(20 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		st, err := readServiceState()
+		st, err := readServiceState(path)
 		if err == nil && st.healthy() {
 			return st, nil
 		}
@@ -217,8 +221,10 @@ func ForkQuestion(dbFile string, s Session, q UserQuestion) (forkedID string, co
 	if err := clipboardWrite(q.Text); err == nil {
 		copied = true
 	}
-	if err := openSessionBg(Session{ID: forkedID, Directory: s.Directory}); err != nil {
-		return forkedID, copied, fmt.Errorf("fork created (%s), but could not open it: %w", forkedID, err)
+	if newTerminalAvailable() {
+		if err := openSessionBg(Session{ID: forkedID, Directory: s.Directory}); err != nil {
+			return forkedID, copied, fmt.Errorf("fork created (%s), but could not open it: %w", forkedID, err)
+		}
 	}
 	return forkedID, copied, nil
 }

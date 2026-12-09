@@ -379,10 +379,10 @@ func TestSuccessfulDeleteCannotBeResurrectedByStartup(t *testing.T) {
 
 func TestProjectPathsDeduplicateAndPreserveOrder(t *testing.T) {
 	paths := projectPaths([]Session{
-		{Directory: "/mnt/c/项目 with spaces"},
-		{Directory: "/mnt/c/项目 with spaces"},
-		{Directory: "/mnt/d/another"},
-		{Directory: "/mnt/d/ANOTHER"},
+		{Directory: `C:\项目 with spaces`},
+		{Directory: `C:\项目 with spaces`},
+		{Directory: `D:\another`},
+		{Directory: `D:\ANOTHER`},
 		{Directory: "/root/CaseSensitive"},
 		{Directory: "/root/casesensitive"},
 	})
