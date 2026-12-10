@@ -7,9 +7,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
+
+const nativeMonitorEnv = "OOS_INTERNAL_NATIVE_MONITOR"
 
 var (
 	openCodeV2Version = regexp.MustCompile(`(?m)^\s*(?:opencode\s+)?v?(2\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?)\s*$`)
@@ -71,7 +74,11 @@ func monitorCommand(dbFile, sessionID string) (*exec.Cmd, error) {
 	if sessionID != "" {
 		args = append(args, sessionID)
 	}
-	return exec.Command(self, args...), nil
+	cmd := exec.Command(self, args...)
+	if runtime.GOOS == "windows" {
+		cmd.Env = append(os.Environ(), nativeMonitorEnv+"="+selectedOpenCode)
+	}
+	return cmd, nil
 }
 
 func displayProjectPath(path string) string {

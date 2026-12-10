@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var version = "1.1.1"
+var version = "1.1.2"
 
 func main() {
 	args := os.Args[1:]

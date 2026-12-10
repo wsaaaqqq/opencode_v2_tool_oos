@@ -24,6 +24,7 @@ This is the **OpenCode v2** successor to [oos for OpenCode v1](https://github.co
 ## Features
 
 - **Cross-project search**: session titles, project paths, models, agents, user prompts and assistant responses.
+- **Result columns**: project path, session title, matching snippet and last update.
 - **Live filtering**: space-separated AND terms, `!keyword` to exclude, keyword-centered snippets.
 - **Fast staged startup**: recent 100 sessions first, remaining sessions and full history loaded in the background.
 - **Batch actions**: Shift+↑/↓ range selection, batch open/delete, deduplicated project-path copying.
@@ -70,12 +71,12 @@ install -m 755 oos_darwin_arm64 "$HOME/.local/bin/oos"
 
 | Environment | Session windows and clipboard |
 |---|---|
-| Windows native | Separate console; Windows clipboard |
-| WSL | Windows Terminal, or a separate console via PowerShell; Windows clipboard. Requires Windows interop for these features. |
-| macOS | Terminal.app via AppleScript (may prompt for automation permission); `pbcopy` |
-| Linux | tmux, GNOME Terminal, Konsole, Kitty, Alacritty, WezTerm, Xfce Terminal or xterm; `wl-copy`, `xclip` or `xsel` |
+| Windows native | New tab in the detected Windows Terminal edition; Windows clipboard |
+| WSL | New tab in the detected Windows Terminal edition, or a new window in a supported Linux host; Windows clipboard when interop is available |
+| macOS | New Terminal.app window if running there (may prompt for automation permission); `pbcopy` |
+| Linux | Reuses tmux, GNOME Terminal, Konsole, Kitty, Alacritty, WezTerm or xterm when recognized; `wl-copy`, `xclip` or `xsel` |
 
-On a Linux terminal without a supported launcher, single-session open and monitor use the current terminal and return to search afterward. Batch open requires a launcher.
+If the current host cannot be identified (for example, both Windows Terminal Stable and Preview are running), single-session open and monitor use the current terminal and return to search afterward. Batch open requires a launcher.
 
 ### Usage
 

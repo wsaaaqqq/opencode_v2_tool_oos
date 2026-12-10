@@ -119,10 +119,10 @@ TUI input. Do not auto-submit the question.
 
 ## Windows interop
 
-- WSL opens Windows Terminal tabs (PowerShell starts a new console when
-  Terminal is missing) with an explicit distribution and user. Do not route
-  this through a Windows launcher that may choose a different environment.
-- `wt.exe` is located via `%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe`.
+- Windows and WSL reuse the active Windows Terminal edition when `WT_SESSION`
+  is present and the edition is unambiguous. Otherwise use the current TTY.
+- WSL launches `sh` with a self-removing script file in the selected distro
+  and user. Never pipe the script into `sh`'s stdin: OpenCode needs the TTY.
 - Clipboard: `clip.exe` fed UTF-16LE (no BOM; a BOM becomes a leading
   zero-width character when pasted). `atotto/clipboard` does not work in a WSL
   console (no X11).
@@ -146,8 +146,8 @@ TUI input. Do not auto-submit the question.
   picker shortcuts are unchanged. selection_test.go uses synthetic sessions
   and stubbed worker results: never execute real delete/open commands in it.
 
-Column widths are hardcoded in `tui.go`: `colTitle=24`, `colMsg=56`,
-`colTime=11`. Separator is ` │ ` (3 cols).
+The results show project, session title, matching snippet and time. Project,
+title and snippet widths adapt to the terminal; the time column is 11 cells.
 
 `displayWidth()` counts runes > 127 as 2 columns (CJK). It must match terminal
 rendering or columns misalign.

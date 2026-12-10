@@ -1,11 +1,14 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 )
 
-func newTerminalAvailable() bool { return fileExists("/usr/bin/osascript") }
+func newTerminalAvailable() bool {
+	return os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && fileExists("/usr/bin/osascript")
+}
 
 func launchTerminal(command *exec.Cmd) error {
 	const script = `on run argv

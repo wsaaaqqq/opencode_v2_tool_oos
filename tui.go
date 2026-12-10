@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -12,11 +13,10 @@ import (
 )
 
 const (
-	colTitle = 24
-	colMsg   = 56
-	colTime  = 11
-	colSep   = 3
-	colTotal = 2 + colTitle + colSep + colMsg + colSep + colTime
+	colDir  = 24
+	colName = 36
+	colTime = 11
+	colSep  = 3
 )
 
 type model struct {
@@ -860,7 +860,7 @@ func formatDir(dir string, maxCols int) string {
 
 	avail := maxCols - 1
 	leaf := parts[len(parts)-1]
-	if displayWidth(leaf) > maxCols {
+	if displayWidth(leaf) > avail {
 		return "!" + truncateCols(leaf, maxCols-1)
 	}
 
@@ -892,7 +892,12 @@ func (m model) renderItemRow(s Session, selected bool, keywords []string) string
 		cursor = "> "
 	}
 
-	dirWidth := colTitle
+	// Give the project, title and snippet space even on an 80-column terminal.
+	contentWidth := max(24, m.width-2-3*colSep-colTime)
+	projectWidth := min(colDir, contentWidth/3)
+	nameWidth := min(colName, contentWidth/3)
+	messageWidth := contentWidth - projectWidth - nameWidth
+	dirWidth := projectWidth
 	if len(m.markedIDs) > 0 {
 		mark := "[ ] "
 		if m.markedIDs[s.ID] {
@@ -901,10 +906,14 @@ func (m model) renderItemRow(s Session, selected bool, keywords []string) string
 		cursor += mark
 		dirWidth -= lipgloss.Width(mark)
 	}
-	titleText := formatDir(displayProjectPath(s.Directory), dirWidth)
-	titleText = highlightMatches(titleText, keywords, selected)
-
-	msgText := buildMsgColumn(s.FirstUserMsg, m.allMsgs[s.ID], keywords)
+	projectText := formatDir(displayProjectPath(s.Directory), dirWidth)
+	projectText = highlightMatches(projectText, keywords, selected)
+	name := strings.TrimSpace(oneLine(s.Title))
+	if name == "" {
+		name = "-"
+	}
+	nameText := highlightMatches(ctxSnippet(name, keywords, nameWidth), keywords, selected)
+	msgText := buildMsgColumn(s.FirstUserMsg, m.allMsgs[s.ID], keywords, messageWidth)
 
 	timeText := formatTime(s.TimeUpdated)
 
@@ -912,9 +921,9 @@ func (m model) renderItemRow(s Session, selected bool, keywords []string) string
 	selFg := lipgloss.Color("0")
 	normFg := lipgloss.Color("243")
 
-	titleStyle := lipgloss.NewStyle().Width(colTitle + 2)
+	titleStyle := lipgloss.NewStyle()
 	sepStyle := lipgloss.NewStyle()
-	msgStyle := lipgloss.NewStyle().Width(colMsg)
+	msgStyle := lipgloss.NewStyle().Width(messageWidth)
 	timeStyle := lipgloss.NewStyle().Width(colTime).Align(lipgloss.Right)
 
 	if selected {
@@ -935,7 +944,9 @@ func (m model) renderItemRow(s Session, selected bool, keywords []string) string
 	}
 
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		titleStyle.Render(cursor+titleText),
+		titleStyle.Width(projectWidth+2).Render(cursor+projectText),
+		sepStyle.Render(" │ "),
+		titleStyle.Width(nameWidth).Render(nameText),
 		sepStyle.Render(" │ "),
 		msgStyle.Render(msgText),
 		sepStyle.Render(" │ "),
@@ -943,7 +954,7 @@ func (m model) renderItemRow(s Session, selected bool, keywords []string) string
 	)
 }
 
-func buildMsgColumn(firstMsg string, allMsgs []string, keywords []string) string {
+func buildMsgColumn(firstMsg string, allMsgs []string, keywords []string, width int) string {
 	text := findBestMsg(firstMsg, allMsgs, keywords)
 	if text == "" {
 		return ""
@@ -951,7 +962,7 @@ func buildMsgColumn(firstMsg string, allMsgs []string, keywords []string) string
 	text = strings.ReplaceAll(text, "\n", " ")
 	text = strings.ReplaceAll(text, "\r", " ")
 	text = strings.ReplaceAll(text, "\t", " ")
-	snippet := ctxSnippet(text, keywords, colMsg)
+	snippet := ctxSnippet(text, keywords, width)
 	return highlightMatches(snippet, keywords, false)
 }
 
@@ -997,10 +1008,9 @@ func ctxSnippet(text string, keywords []string, maxCols int) string {
 		return truncateCols(text, maxCols)
 	}
 
-	matchCol := displayWidth(text[:firstPos])
-	beforeCols := maxCols / 5
-
 	runes := []rune(text)
+	matchCol := displayWidth(string(runes[:utf8.RuneCountInString(lower[:firstPos])]))
+	beforeCols := maxCols / 5
 
 	if matchCol > beforeCols {
 		wantStartCol := matchCol - beforeCols
@@ -1086,9 +1096,12 @@ func highlightMatches(text string, keywords []string, selected bool) string {
 			if pos < 0 {
 				break
 			}
-			absPos := offset + pos
-			matches = append(matches, matchRange{absPos, absPos + len(kw)})
-			offset = absPos + len(kw)
+			start := offset + pos
+			offset = start + len(kwLower)
+			matches = append(matches, matchRange{
+				utf8.RuneCountInString(lower[:start]),
+				utf8.RuneCountInString(lower[:offset]),
+			})
 		}
 	}
 
@@ -1106,16 +1119,17 @@ func highlightMatches(text string, keywords []string, selected bool) string {
 	}
 
 	var buf strings.Builder
+	runes := []rune(text)
 	lastEnd := 0
 	for _, r := range matches {
 		if r.start < lastEnd {
 			continue
 		}
-		buf.WriteString(text[lastEnd:r.start])
-		buf.WriteString(hlStyle.Render(text[r.start:r.end]))
+		buf.WriteString(string(runes[lastEnd:r.start]))
+		buf.WriteString(hlStyle.Render(string(runes[r.start:r.end])))
 		lastEnd = r.end
 	}
-	buf.WriteString(text[lastEnd:])
+	buf.WriteString(string(runes[lastEnd:]))
 	return buf.String()
 }
 

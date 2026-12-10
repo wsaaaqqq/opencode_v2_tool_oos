@@ -1,3 +1,9 @@
+## v1.1.2 — Terminal resume and session titles
+
+- Reuse the current Windows Terminal edition, including Preview, when opening a session. If a launcher cannot be identified, a single session opens in the current terminal and returns to search on exit.
+- Preserve terminal input when resuming WSL sessions so mouse control sequences are not printed as text.
+- Display the session title immediately to the right of the project path. Result columns adapt to the terminal width.
+
 ## v1.1.1 — Native Windows, macOS and Linux
 
 - Added native Windows, macOS and Linux builds for amd64 and arm64. Windows packages also include the Linux executable for WSL.

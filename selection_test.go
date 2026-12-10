@@ -404,8 +404,8 @@ func TestSelectionRenderingAndQuestionPickerStaySeparate(t *testing.T) {
 		if strings.Contains(row, "[✓]") != m.markedIDs[s.ID] {
 			t.Fatal("selection marker on wrong row")
 		}
-		if w := lipgloss.Width(row); w != colTotal {
-			t.Fatalf("marker changed column alignment: width=%d want=%d", w, colTotal)
+		if w := lipgloss.Width(row); w != m.width {
+			t.Fatalf("marker changed column alignment: width=%d want=%d", w, m.width)
 		}
 	}
 	m, _ = press(m, tea.KeyCtrlD)
@@ -417,5 +417,22 @@ func TestSelectionRenderingAndQuestionPickerStaySeparate(t *testing.T) {
 	m, _ = press(m, tea.KeyShiftDown)
 	if !reflect.DeepEqual(before, sessionIDs(m.actionTargets())) {
 		t.Fatal("question picker Shift+arrow changed main list selection")
+	}
+}
+
+func TestResultRowShowsSessionNameAfterProject(t *testing.T) {
+	m := selectionModel(1, 0)
+	s := Session{Directory: "/root/project", Title: "会话标题\nȺȺȺȺȺȺ end", FirstUserMsg: "matched message"}
+	for _, width := range []int{80, 120} {
+		m.width = width
+		row := m.renderItemRow(s, true, []string{"end", "matched"})
+		cols := strings.Split(row, " │ ")
+		if len(cols) != 4 || !strings.Contains(cols[0], "project") ||
+			!strings.Contains(cols[1], "end") || !strings.Contains(cols[2], "matched") {
+			t.Fatalf("unexpected result columns at width %d: %q", width, row)
+		}
+		if strings.ContainsRune(row, '\n') || lipgloss.Width(row) != width {
+			t.Fatalf("row wraps at width %d: %q", width, row)
+		}
 	}
 }

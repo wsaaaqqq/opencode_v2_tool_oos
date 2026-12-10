@@ -25,11 +25,8 @@ func windowsExe(name string) string {
 }
 
 func newTerminalAvailable() bool {
-	if isWSL() {
-		return windowsExe("powershell.exe") != "" || wslTerminalPath() != ""
-	}
 	bin, _ := linuxTerminal()
-	return bin != ""
+	return bin != "" || (isWSL() && currentWT() != "")
 }
 
 func linuxTerminal() (string, []string) {
@@ -42,17 +39,20 @@ func linuxTerminal() (string, []string) {
 		return "", nil
 	}
 	for _, terminal := range []struct {
-		name string
-		args []string
+		name    string
+		matches bool
+		args    []string
 	}{
-		{"gnome-terminal", []string{"--"}},
-		{"konsole", []string{"-e"}},
-		{"kitty", nil},
-		{"alacritty", []string{"-e"}},
-		{"wezterm", []string{"start", "--"}},
-		{"xfce4-terminal", []string{"-x"}},
-		{"xterm", []string{"-e"}},
+		{"gnome-terminal", os.Getenv("GNOME_TERMINAL_SERVICE") != "", []string{"--"}},
+		{"konsole", os.Getenv("KONSOLE_VERSION") != "", []string{"-e"}},
+		{"kitty", os.Getenv("KITTY_WINDOW_ID") != "", nil},
+		{"alacritty", os.Getenv("TERM_PROGRAM") == "Alacritty" || os.Getenv("ALACRITTY_WINDOW_ID") != "", []string{"-e"}},
+		{"wezterm", os.Getenv("WEZTERM_PANE") != "", []string{"start", "--"}},
+		{"xterm", os.Getenv("XTERM_VERSION") != "", []string{"-e"}},
 	} {
+		if !terminal.matches {
+			continue
+		}
 		if bin, err := exec.LookPath(terminal.name); err == nil {
 			return bin, terminal.args
 		}
@@ -61,11 +61,11 @@ func linuxTerminal() (string, []string) {
 }
 
 func launchTerminal(command *exec.Cmd) error {
-	if isWSL() {
-		return launchWSLTerminal(command)
-	}
 	bin, args := linuxTerminal()
 	if bin == "" {
+		if isWSL() && currentWT() != "" {
+			return launchWSLTerminal(command)
+		}
 		return fmt.Errorf("no supported terminal launcher found")
 	}
 	dir := existingDirectory(command.Dir)

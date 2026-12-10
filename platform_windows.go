@@ -17,8 +17,6 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const nativeMonitorEnv = "OOS_INTERNAL_NATIVE_MONITOR"
-
 func isWSL() bool              { return false }
 func environmentLabel() string { return "Windows" }
 func databaseError(err error) error {
