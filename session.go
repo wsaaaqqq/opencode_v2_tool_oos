@@ -21,6 +21,7 @@ type Session struct {
 	Agent        string
 	TimeUpdated  int64
 	FirstUserMsg string
+	Category     string // cleanup reason: empty, temp or short
 }
 
 // UserQuestion is one user message in a session, used by the Alt+S picker.
@@ -81,6 +82,19 @@ func LoadSessionsExcluding(dbFile string, excludeIDs []string) ([]Session, error
 	return loadSessions(dbFile, 0, excludeIDs)
 }
 
+// LoadArchivedSessions loads every archived top-level session. They form the
+// recoverable area, since OpenCode keeps archived sessions until deleted.
+func LoadArchivedSessions(dbFile string) ([]Session, error) {
+	return loadSessionsWhere(dbFile, true, cleanupQuery)
+}
+
+// LoadCleanupCandidates finds sessions that look disposable: no messages, a
+// single short exchange in a temp directory, or a single short exchange
+// anywhere. It excludes active, recent and related sessions.
+func LoadCleanupCandidates(dbFile string) ([]Session, error) {
+	return loadSessionsWhere(dbFile, false, cleanupQuery)
+}
+
 func loadSessions(dbFile string, limit int, excludeIDs []string) ([]Session, error) {
 	db, err := openDB(dbFile)
 	if err != nil {
@@ -96,6 +110,39 @@ func loadSessions(dbFile string, limit int, excludeIDs []string) ([]Session, err
 		return nil, err
 	}
 	return sessions, nil
+}
+
+func loadSessionsWhere(dbFile string, archived bool, selectQuery string) ([]Session, error) {
+	db, err := openDB(dbFile)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	rows, err := db.Query(selectQuery, archived)
+	if err != nil {
+		return nil, fmt.Errorf("query sessions: %w", err)
+	}
+	var sessions []Session
+	for rows.Next() {
+		var s Session
+		var modelJSON sql.NullString
+		if err := rows.Scan(&s.ID, &s.Title, &s.Slug, &s.Directory, &modelJSON,
+			&s.Agent, &s.TimeUpdated, &s.Category); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("scan session: %w", err)
+		}
+		s.ModelID = parseModelID(modelJSON.String)
+		if s.Title == "" {
+			s.Title = s.Slug
+		}
+		sessions = append(sessions, s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return sessions, loadFirstUserTexts(db, sessions)
 }
 
 func loadSessionRows(db *sql.DB, sessions *[]Session, limit int, excludeIDs []string) error {
@@ -167,6 +214,18 @@ func loadFirstUserTexts(db *sql.DB, sessions []Session) error {
 	if len(sessions) == 0 {
 		return nil
 	}
+	// Stay below SQLite's bound-parameter limit on large archived sets.
+	const chunkSize = 500
+	for start := 0; start < len(sessions); start += chunkSize {
+		end := min(start+chunkSize, len(sessions))
+		if err := loadFirstUserTextsChunk(db, sessions[start:end]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func loadFirstUserTextsChunk(db *sql.DB, sessions []Session) error {
 	placeholders := make([]string, len(sessions))
 	args := make([]interface{}, len(sessions))
 	for i, s := range sessions {

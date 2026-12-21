@@ -36,7 +36,9 @@ type model struct {
 	deletedIDs      map[string]bool
 	pendingAction   string
 	pendingTargets  []Session
+	pendingAll      bool
 	batch           *sessionBatch
+	mode            viewMode
 	questionMode    int // 0 closed, 1 question list, 2 action menu
 	questionBusy    bool
 	questionError   string
@@ -91,12 +93,21 @@ type dbErrMsg struct {
 }
 
 func (m model) Init() tea.Cmd {
-	return loadSessionsCmd(m.dbPath)
+	return loadSessionsCmd(m.dbPath, m.mode)
 }
 
-func loadSessionsCmd(dbPath string) tea.Cmd {
+func loadSessionsCmd(dbPath string, mode viewMode) tea.Cmd {
 	return func() tea.Msg {
-		sessions, err := LoadSessions(dbPath, initialSessionLimit)
+		var sessions []Session
+		var err error
+		switch mode {
+		case modeCleanup:
+			sessions, err = LoadCleanupCandidates(dbPath)
+		case modeTrash:
+			sessions, err = LoadArchivedSessions(dbPath)
+		default:
+			sessions, err = LoadSessions(dbPath, initialSessionLimit)
+		}
 		if err != nil {
 			return dbErrMsg{err}
 		}
@@ -223,11 +234,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// stage 1: recent sessions are shown immediately, the rest stream in
 		m.sessions = msg.sessions
 		m.filtered = FilterSessions(m.sessions, ParseKeys(m.textInput.Value()), m.msgMap())
-		m.cursor = clampCursor(0, len(m.filtered))
+		if m.mode == modeSearch {
+			m.cursor = clampCursor(0, len(m.filtered))
+		} else {
+			// Cleanup and archive views start with nothing selected.
+			m.cursor = -1
+		}
 		m.scrollOff = 0
 		m.ready = true
-		m.sessionsDone = false
-		cmds := []tea.Cmd{loadMoreSessionsCmd(m.dbPath, sessionIDs(msg.sessions))}
+		var cmds []tea.Cmd
+		if m.mode == modeSearch {
+			m.sessionsDone = false
+			cmds = append(cmds, loadMoreSessionsCmd(m.dbPath, sessionIDs(msg.sessions)))
+		} else {
+			m.sessionsDone = true
+		}
 		if !m.msgsDone {
 			cmds = append(cmds, loadMsgsCmd(m.dbPath))
 		}
@@ -332,9 +353,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.notice = ""
-		if (m.pendingAction == "delete" && msg.Type != tea.KeyCtrlD) ||
-			(m.pendingAction == "open" && msg.Type != tea.KeyEnter) {
-			m.cancelConfirmation()
+		if m.pendingAction != "" {
+			expected := map[string]tea.KeyType{
+				"delete": tea.KeyCtrlD, "cleanup": tea.KeyCtrlD,
+				"purge": tea.KeyCtrlD, "open": tea.KeyEnter,
+			}[m.pendingAction]
+			if msg.Type != expected {
+				m.cancelConfirmation()
+				if msg.Type == tea.KeyEsc {
+					return m, nil
+				}
+			}
 		}
 		if msg.Alt && len(msg.Runes) > 0 && (msg.Runes[0] == 's' || msg.Runes[0] == 'S') {
 			if m.cursor >= 0 && m.cursor < len(m.filtered) {
@@ -377,7 +406,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if !newTerminalAvailable() {
 					return m, runInCurrentTerminal(cmd)
 				}
-				err = launchTerminal(cmd)
+				err = launchTerminal(cmd, "monitor")
 			}
 			if err != nil {
 				m.notice = fmt.Sprintf("Spawn monitor: %v", err)
@@ -386,6 +415,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.Type == tea.KeyCtrlD {
+			switch m.mode {
+			case modeCleanup:
+				return m, m.requestAction("cleanup")
+			case modeTrash:
+				return m, m.requestAction("purge")
+			}
 			cmd := m.requestAction("delete")
 			return m, cmd
 		}
@@ -394,6 +429,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case tea.KeyEnter:
+			if m.mode == modeTrash {
+				return m, m.requestAction("restore")
+			}
 			if !newTerminalAvailable() {
 				targets := m.actionTargets()
 				if len(targets) == 1 {
@@ -421,20 +459,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case tea.KeyUp:
 			m.clearSelection()
-			if m.cursor > 0 {
+			switch {
+			case m.cursor > 0:
 				m.cursor--
-			} else if m.cursor == 0 {
-				m.cursor = -1 // cancel selection
+			case m.cursor == 0:
+				m.cursor = -1 // one step past the top clears the selection
+			case len(m.filtered) > 0:
+				m.cursor = len(m.filtered) - 1 // wrap from no selection to the bottom
 			}
 			m.scrollOff = calcScrollOff(m.scrollOff, m.cursor, m.visibleSlots())
 			return m, nil
 
 		case tea.KeyDown:
 			m.clearSelection()
-			if m.cursor < 0 {
-				m.cursor = 0
-			} else if m.cursor < len(m.filtered)-1 {
+			switch {
+			case m.cursor < 0:
+				m.cursor = min(0, len(m.filtered)-1) // no selection resumes at the top
+			case m.cursor < len(m.filtered)-1:
 				m.cursor++
+			case len(m.filtered) > 0:
+				m.cursor = -1 // one step past the bottom clears the selection
 			}
 			m.scrollOff = calcScrollOff(m.scrollOff, m.cursor, m.visibleSlots())
 			return m, nil
@@ -781,11 +825,7 @@ func (m model) View() string {
 }
 
 func (m model) renderSearchBar() string {
-	tag := "all session loaded"
-	if !m.sessionsDone || !m.msgsDone {
-		tag = "last 100 session loaded"
-	}
-	tag = environmentLabel() + " | " + tag
+	tag := environmentLabel() + " | " + m.modeTag()
 
 	searchStyle := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -913,8 +953,11 @@ func (m model) renderItemRow(s Session, selected bool, keywords []string) string
 		name = "-"
 	}
 	nameText := highlightMatches(ctxSnippet(name, keywords, nameWidth), keywords, selected)
-	msgText := buildMsgColumn(s.FirstUserMsg, m.allMsgs[s.ID], keywords, messageWidth)
-
+	category := ""
+	if s.Category != "" && m.mode != modeSearch {
+		category = "[" + s.Category + "] "
+	}
+	msgText := category + buildMsgColumn(s.FirstUserMsg, m.allMsgs[s.ID], keywords, messageWidth-displayWidth(category))
 	timeText := formatTime(s.TimeUpdated)
 
 	selBg := lipgloss.Color("12")
@@ -1045,21 +1088,27 @@ func (m model) renderStatusBar() string {
 			Render(truncateCols(m.notice, m.width))
 	}
 	if m.pendingAction != "" {
-		msg := fmt.Sprintf("Open %d tabs? Enter again to confirm; any other key cancels", len(m.pendingTargets))
-		if m.pendingAction == "delete" {
-			msg = fmt.Sprintf("Delete %d session(s) + child sessions? Ctrl+D again; any other key cancels", len(m.pendingTargets))
-		}
 		return lipgloss.NewStyle().
 			Width(m.width).
 			Foreground(lipgloss.Color("9")).
-			Render(truncateCols(msg, m.width))
+			Render(truncateCols(m.confirmText(), m.width))
 	}
 
 	count := fmt.Sprintf("%d matches", len(m.filtered))
 	keys := "Shift+↑/↓ select  Alt+S questions  Alt+Q copy  Alt+M monitor  Ctrl+D delete  esc quit"
+	switch m.mode {
+	case modeCleanup:
+		count = fmt.Sprintf("%d candidates", len(m.filtered))
+		keys = "Shift+↑/↓ select  Enter open  Alt+S questions  Ctrl+D move to archive  esc quit"
+	case modeTrash:
+		count = fmt.Sprintf("%d archived", len(m.filtered))
+		keys = "Shift+↑/↓ select  Enter restore  Alt+S questions  Ctrl+D delete permanently  esc quit"
+	}
 	if len(m.markedIDs) > 0 {
 		count += fmt.Sprintf(" | %d selected", len(m.markedIDs))
-		keys = "Enter open  Ctrl+D delete  Alt+Q copy  Shift+↑/↓ select"
+		if m.mode == modeSearch {
+			keys = "Enter open  Ctrl+D delete  Alt+Q copy  Shift+↑/↓ select"
+		}
 	}
 
 	countWidth := displayWidth(count) + 2
@@ -1215,8 +1264,9 @@ func clampCursor(cursor, length int) int {
 	return cursor
 }
 
-func runTUI(dbPath string, initialQuery string) (*Session, error) {
+func runTUI(dbPath string, initialQuery string, mode viewMode) (*Session, error) {
 	m := initialModel(dbPath, initialQuery)
+	m.mode = mode
 	p := tea.NewProgram(
 		m,
 		tea.WithAltScreen(),

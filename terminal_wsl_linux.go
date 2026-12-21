@@ -19,7 +19,7 @@ func terminalPowerShell(ctx context.Context, script string) *exec.Cmd {
 	return cmd
 }
 
-func launchWSLTerminal(command *exec.Cmd) error {
+func launchWSLTerminal(command *exec.Cmd, title string) error {
 	account, err := user.Current()
 	if err != nil {
 		return err
@@ -41,10 +41,12 @@ func launchWSLTerminal(command *exec.Cmd) error {
 	}
 	args := []string{"wsl.exe", "--distribution", os.Getenv("WSL_DISTRO_NAME"),
 		"--user", account.Username, "--cd", "~", "--exec", "/bin/sh", script.Name()}
-	if err := startWT(args, nil); err != nil {
+	if err := startWT(args, nil, title); err != nil {
+		debugLog("launchWSLTerminal: %v", err)
 		_ = os.Remove(script.Name())
 		return err
 	}
+	debugLog("launchWSLTerminal: tab requested distro=%q user=%q", os.Getenv("WSL_DISTRO_NAME"), account.Username)
 	return nil
 }
 
@@ -57,6 +59,10 @@ func wslTerminalScript(command *exec.Cmd) string {
 		}
 	}
 	fmt.Fprintf(&script, "cd -- %s || exit\n", shellQuote(existingDirectory(command.Dir)))
+	// WSLg's weston aborts when an X11 client owns CLIPBOARD
+	// (microsoft/wslg#1519, anomalyco/opentui#2237), so keep OpenCode on
+	// Wayland reads and OSC 52 writes instead of the X11 fallback.
+	script.WriteString("DISPLAY= ")
 	for _, arg := range command.Args {
 		script.WriteString(shellQuote(arg) + " ")
 	}

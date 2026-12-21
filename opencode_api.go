@@ -141,10 +141,34 @@ func ensureService() (*serviceState, error) {
 	return nil, fmt.Errorf("opencode background service is unavailable: %w", lastErr)
 }
 
+// ArchiveSession hides a session in OpenCode's recoverable archive
+// (archived=true) or restores it (archived=false). It never deletes data.
+func ArchiveSession(id string, archived bool) error {
+	st, err := ensureService()
+	if err != nil {
+		return err
+	}
+	return archiveSessionWith(st, id, archived)
+}
+
+func archiveSessionWith(st *serviceState, id string, archived bool) error {
+	body := map[string]interface{}{"archived": archived}
+	_, err := st.request(http.MethodPatch, "/api/session/"+url.PathEscape(id), body)
+	return err
+}
+
 // DeleteSession deletes a session (and its child sessions) through the v2 API,
 // falling back to the CLI if the service cannot be reached.
 func DeleteSession(id, directory string) error {
-	if st, err := ensureService(); err == nil {
+	st, err := ensureService()
+	if err != nil {
+		st = nil
+	}
+	return deleteSessionWith(st, id, directory)
+}
+
+func deleteSessionWith(st *serviceState, id, directory string) error {
+	if st != nil {
 		if _, err := st.request(http.MethodDelete, "/api/session/"+url.PathEscape(id), nil); err == nil {
 			return nil
 		}

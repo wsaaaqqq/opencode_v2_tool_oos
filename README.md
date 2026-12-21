@@ -84,6 +84,10 @@ If the current host cannot be identified (for example, both Windows Terminal Sta
 oos
 oos java spring
 oos bug fix !plan
+oos s
+oos s 10
+oos -c
+oos -cc
 oos --print keyword
 oos -m
 oos -m ses_xxxxxxxx
@@ -105,9 +109,25 @@ oos -v
 | `Ctrl+D` | Delete selected sessions, including child sessions; press twice to confirm |
 | `Esc` / `Ctrl+C` | Quit |
 
-Selected rows show `[✓]` and the footer shows the selection count. Ordinary navigation returns to single selection; changing the search query clears the selection. There are no additional select-all or non-contiguous selection bindings. `Esc` still quits immediately.
+Selected rows show `[✓]` and the footer shows the selection count. Ordinary navigation returns to single selection; changing the search query clears the selection. At the first or last row, one more ↑/↓ clears the selection; moving again wraps to the other end. There are no additional select-all or non-contiguous selection bindings. `Esc` still quits immediately.
 
 Batch open/delete runs sequentially with progress and success/failure counts. Failed items remain selected for retry. Other keys cancel a pending confirmation. Question picking, forking and monitoring stay focused on a single session.
+
+## Cleanup and Archive Views
+
+`oos -c` lists disposable sessions: empty ones, or a session with at most one question that lasted under five minutes. Candidates must be older than a week, idle, without children, forks or inbox items. `oos -cc` lists every archived session instead.
+
+| Key | `oos -c` | `oos -cc` |
+|---|---|---|
+| `Ctrl+D` (twice) | Move to the archive | Permanently delete |
+| `Enter` | Open the session | Restore the session |
+| `Shift+↑/↓`, typing, `Alt+S` | Same as the search view | Same as the search view |
+
+Both views start with nothing selected. With no selection, `Ctrl+D` covers every query result and the confirmation shows the exact count; acting on all results is blocked until loading finishes. `Esc` cancels a pending confirmation and otherwise quits. Archived sessions stay in OpenCode's own archive until you permanently delete them, so `oos -cc` also includes sessions archived outside oos.
+
+## Spawn Recent Projects
+
+`oos s` opens your 6 most recently used project directories, each in its own terminal running a fresh OpenCode session. `oos s 10` opens 10 (maximum 20). It mirrors the `wall` command: projects are ordered by their newest session, archived projects and missing directories are skipped, and each tab is titled with the project name. Projects are read from the same environment selected for `oos`.
 
 ## Search Scope
 

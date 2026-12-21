@@ -13,7 +13,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -27,6 +29,14 @@ func platformStartup(args []string) (bool, error) {
 	if bin := os.Getenv(nativeMonitorEnv); filepath.IsAbs(bin) {
 		selectedOpenCode = bin
 		return false, nil
+	}
+	// Resolve the hosting Windows Terminal edition from the process tree. It
+	// is exact even when both Stable and Preview are running.
+	if alias := windowsTerminalAlias(); alias != "" {
+		debugLog("windows startup: WT_SESSION=%q alias=%q", os.Getenv("WT_SESSION"), alias)
+		_ = os.Setenv("OOS_WT_EXE", alias)
+	} else {
+		debugLog("windows startup: WT_SESSION=%q no alias resolved", os.Getenv("WT_SESSION"))
 	}
 	config, err := os.UserConfigDir()
 	if err != nil {
@@ -260,5 +270,127 @@ exec "$helper" "$@"`
 	command := append(wslArgs(e), "--exec", "sh", "-c", launch, "oos", helper)
 	cmd := exec.Command("wsl.exe", append(command, args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	// OOS_WT_EXE lets the WSL side reuse the exact Windows Terminal edition.
+	cmd.Env = mergeWSLEnv(os.Environ(), "OOS_WT_EXE")
+	debugLog("windows runInWSL: OOS_WT_EXE=%q WSLENV=%q", envValue(cmd.Env, "OOS_WT_EXE"), envValue(cmd.Env, "WSLENV"))
 	return cmd.Run()
+}
+
+// windowsTerminalAlias returns the wt.exe app execution alias for the Windows
+// Terminal edition that hosts this process, or "" outside Windows Terminal.
+func windowsTerminalAlias() string {
+	candidates := []string{ancestorExecutable("WindowsTerminal.exe")}
+	for _, pid := range consoleWindowProcessIDs() {
+		candidates = append(candidates, ancestorExecutableFrom(pid, "WindowsTerminal.exe"))
+	}
+	debugLog("windowsTerminalAlias: candidates=%q", candidates)
+	for _, exePath := range candidates {
+		if exePath == "" {
+			continue
+		}
+		family := windowsTerminalFamily(exePath)
+		if family == "" {
+			continue
+		}
+		alias := filepath.Join(localAppDataPath(), "Microsoft", "WindowsApps", family, "wt.exe")
+		if fileExists(alias) {
+			return alias
+		}
+	}
+	return ""
+}
+
+// consoleWindowProcessIDs returns processes related to this console window:
+// its owner, its parent window's owner and its owner window. With Windows
+// Terminal as the default terminal application the shell is not descended
+// from wt.exe, but the console window's parent is the terminal window.
+func consoleWindowProcessIDs() []uint32 {
+	kernel32 := windows.NewLazySystemDLL("kernel32.dll")
+	user32 := windows.NewLazySystemDLL("user32.dll")
+	hwnd, _, _ := kernel32.NewProc("GetConsoleWindow").Call()
+	if hwnd == 0 {
+		return nil
+	}
+	getPID := user32.NewProc("GetWindowThreadProcessId")
+	var ids []uint32
+	add := func(window uintptr) {
+		if window == 0 {
+			return
+		}
+		var pid uint32
+		getPID.Call(window, uintptr(unsafe.Pointer(&pid)))
+		if pid != 0 {
+			ids = append(ids, pid)
+		}
+	}
+	add(hwnd)
+	if parent, _, _ := user32.NewProc("GetParent").Call(hwnd); parent != 0 {
+		add(parent)
+	}
+	const gwOwner = 4
+	if owner, _, _ := user32.NewProc("GetWindow").Call(hwnd, gwOwner); owner != 0 {
+		add(owner)
+	}
+	return ids
+}
+
+func ancestorExecutable(name string) string {
+	return ancestorExecutableFrom(uint32(os.Getpid()), name)
+}
+
+func ancestorExecutableFrom(pid uint32, name string) string {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(snapshot)
+
+	type process struct {
+		parent uint32
+		exe    string
+	}
+	processes := make(map[uint32]process)
+	var entry windows.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	if err := windows.Process32First(snapshot, &entry); err != nil {
+		return ""
+	}
+	for {
+		processes[entry.ProcessID] = process{
+			parent: entry.ParentProcessID,
+			exe:    windows.UTF16ToString(entry.ExeFile[:]),
+		}
+		if err := windows.Process32Next(snapshot, &entry); err != nil {
+			break
+		}
+	}
+
+	for range 32 {
+		current, ok := processes[pid]
+		if !ok {
+			break
+		}
+		if strings.EqualFold(current.exe, name) {
+			return processImagePath(pid)
+		}
+		if current.parent == 0 || current.parent == pid {
+			break
+		}
+		pid = current.parent
+	}
+	return ""
+}
+
+func processImagePath(pid uint32) string {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(handle)
+	buffer := make([]uint16, windows.MAX_PATH)
+	size := uint32(len(buffer))
+	if err := windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size); err != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buffer[:size])
 }

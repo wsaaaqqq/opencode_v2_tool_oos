@@ -43,7 +43,9 @@ session.go          — read-only SQLite: session_v2 + session_message
 filter.go           — keyword parsing + in-memory matching
 tui.go              — bubbletea TUI: search, results, user-question picker
 selection.go        — Shift+arrow range selection by session ID, action targets
-batch.go            — confirmed sequential open/delete jobs and retry state
+spawn.go            — `oos s [N]`: recent project directories, one terminal each
+cleanup.go          — cleanup/archive queries, result scopes and confirmations
+batch.go            — confirmed sequential open/archive/delete jobs and retry state
 monitor.go          — live message monitor (2s refresh)
 opencode_api.go     — v2 HTTP API: delete, fork, service discovery
 platform_windows.go — WSL/native discovery, saved choice and WSL dispatch
@@ -99,6 +101,40 @@ WHERE time_archived IS NULL
 Subagent sessions have `parent_id`; archived sessions have `time_archived`.
 Forked sessions are normal top-level sessions and are shown.
 
+## Spawn recent projects
+
+- `oos s [N]` mirrors the user's `wall` command: group sessions by
+  `project.worktree`, order by the newest `session_v2.time_updated`, drop
+  archived projects and directories that no longer exist, then open each
+  directory in its own terminal running a fresh OpenCode session. Default 6,
+  maximum 20 (`defaultSpawnCount`, `maxSpawnCount`).
+- `s` is reserved only for plain search mode (`modeSearch`, no `--print`/`-m`),
+  so `oos -c s` still searches the cleanup list for "s".
+- `-l` listing is intentionally not implemented; do not add it unless asked.
+
+## Cleanup and archive views
+
+- `oos -c` uses `cleanupQuery` with `archived=0`; `oos -cc` uses the same query
+  with `archived=1` (every archived top-level session).
+- Candidates are deliberately conservative: older than 7 days, idle
+  (`time_idle >= time_busy` or never busy), no fork, no child/fork children, no
+  inbox item, at most one user message, and either empty or under 5 minutes.
+  Categories are `empty`, `temp` (temp directory) and `short`.
+- Both views reuse the search model with `cursor = -1` (no initial selection).
+  `cleanupTargets` covers marks, else the focused row, else **all filtered
+  results**. Acting on all results is refused until sessions and history finish
+  loading. Confirmation freezes the IDs and whether the scope was "all".
+- `Ctrl+D` only stages a confirmation (`pendingAction` cleanup/purge). A second
+  Ctrl+D starts the batch; Esc cancels rather than quits. `Enter` in `-cc`
+  restores and never defaults to all sessions.
+- Archive/restore go through `PATCH /api/session/{id}` with
+  `{"archived": true|false}`; permanent delete uses the existing DELETE route.
+  Never write `time_archived` directly.
+- `finishBatchItem` defers list removal: successful IDs are dropped with one
+  `removeSessions` + refilter when the batch ends, not after every item. The
+  OpenCode service is resolved once per batch (`serviceOnce`). Failures stay
+  marked for retry.
+
 ## OpenCode v2 API
 
 Service discovery: `~/.local/state/opencode/service.json` (url + password).
@@ -108,6 +144,9 @@ Basic auth username is always `opencode` (V2 no longer supports
 
 - Delete: `DELETE /api/session/{id}` (removes child sessions too). Falls back to
   `opencode session delete <id>`.
+- Archive/restore: `PATCH /api/session/{id}` body `{"archived": true}` or
+  `{"archived": false}`. This is OpenCode's recoverable archive used by
+  `oos -c` / `oos -cc`; it does not delete data.
 - Fork: `POST /api/session/{id}/fork` body `{"before": messageID|null}`.
   `before` excludes the boundary message. To include the selected question,
   pass the ID of the **next** message after it. If the question is last, pass
@@ -119,13 +158,22 @@ TUI input. Do not auto-submit the question.
 
 ## Windows interop
 
-- Windows and WSL reuse the active Windows Terminal edition when `WT_SESSION`
-  is present and the edition is unambiguous. Otherwise use the current TTY.
+- Windows and WSL reuse the active Windows Terminal edition. The Windows
+  launcher resolves it from the process ancestry and from the console
+  window's parent/owner window (needed when Windows Terminal is the default
+  terminal application and the shell was not started by `wt.exe`), then
+  passes it to WSL as `OOS_WT_EXE` through `WSLENV`. `findCurrentWT` walks the
+  PowerShell process ancestry when no alias was passed, and finally uses the
+  generic `wt.exe` alias. If the edition is still unknown, a single session
+  opens in the current TTY.
 - WSL launches `sh` with a self-removing script file in the selected distro
   and user. Never pipe the script into `sh`'s stdin: OpenCode needs the TTY.
 - Clipboard: `clip.exe` fed UTF-16LE (no BOM; a BOM becomes a leading
   zero-width character when pasted). `atotto/clipboard` does not work in a WSL
   console (no X11).
+- Terminal launch diagnostics go to `oos-debug.log` in `os.TempDir()`
+  (`/tmp` in WSL, `%TEMP%` on Windows). `debugLog` is only called on the
+  launch path, so ordinary searches write nothing.
 
 ## Display quirks
 
@@ -136,6 +184,9 @@ TUI input. Do not auto-submit the question.
   marks. No Ctrl+A/Ctrl+Space selection bindings; Esc still quits directly.
 - Marks and focus use session IDs, never stale result indices. Startup loads
   must preserve these identities and must not automatically mark new matches.
+- Plain ↑/↓ past the first/last row clears the selection (cursor -1); moving
+  again wraps to the opposite end. This applies to search, cleanup and archive
+  views. Shift+arrow is the only multi-selection binding.
 - Enter opens marked sessions (over 5 tabs needs Enter again); Ctrl+D confirms
   the exact target ID set before sequential deletion, including child sessions.
   Other keys cancel confirmation. Alt+Q copies deduplicated project paths.

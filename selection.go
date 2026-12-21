@@ -92,19 +92,33 @@ func (m *model) refilter(focusID string) {
 
 // Remember successful deletes so late startup messages cannot resurrect them.
 func (m *model) removeSession(id string) {
+	m.removeSessions([]string{id})
+}
+
+// removeSessions drops many sessions and refilters once, so a bulk action does
+// not rebuild the result list for every item.
+func (m *model) removeSessions(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
 	focusID := m.focusedID()
 	if m.deletedIDs == nil {
 		m.deletedIDs = make(map[string]bool)
 	}
-	m.deletedIDs[id] = true
-	for i, s := range m.sessions {
-		if s.ID == id {
-			m.sessions = append(m.sessions[:i], m.sessions[i+1:]...)
-			break
+	drop := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		drop[id] = true
+		m.deletedIDs[id] = true
+		delete(m.allMsgs, id)
+		delete(m.markedIDs, id)
+	}
+	kept := m.sessions[:0]
+	for _, s := range m.sessions {
+		if !drop[s.ID] {
+			kept = append(kept, s)
 		}
 	}
-	delete(m.allMsgs, id)
-	delete(m.markedIDs, id)
+	m.sessions = kept
 	m.refilter(focusID)
 }
 

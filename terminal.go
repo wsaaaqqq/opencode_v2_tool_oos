@@ -16,7 +16,7 @@ func openSessionBg(s Session) error {
 	if err != nil {
 		return err
 	}
-	return launchTerminal(cmd)
+	return launchTerminal(cmd, "")
 }
 
 type terminalDoneMsg struct{ err error }

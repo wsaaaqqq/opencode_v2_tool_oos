@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -111,4 +112,72 @@ func copyWithCommand(text, bin string, args ...string) error {
 	cmd.Stdin = strings.NewReader(text)
 	// X11 clipboard owners can fork and retain inherited output pipes.
 	return cmd.Run()
+}
+
+// debugLog appends one line to oos-debug.log in the platform temp directory
+// (/tmp on Linux/WSL, %TEMP% on Windows). It is used only on the terminal
+// launch path so ordinary search runs never write anything.
+func debugLog(format string, args ...interface{}) {
+	f, err := os.OpenFile(filepath.Join(os.TempDir(), "oos-debug.log"),
+		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, args...))
+}
+
+func envValue(env []string, name string) string {
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return ""
+}
+
+// windowsTerminalFamily derives the app execution alias directory name from a
+// Windows Terminal package path:
+// ...\Microsoft.WindowsTerminalPreview_1.26_x64__8wekyb3d8bbwe\WindowsTerminal.exe
+// becomes Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe.
+func windowsTerminalFamily(exePath string) string {
+	// Windows paths use backslashes; normalize so this stays testable on any OS.
+	base := path.Base(path.Dir(strings.ReplaceAll(exePath, `\`, "/")))
+	parts := strings.Split(base, "_")
+	if len(parts) < 2 || !strings.HasPrefix(parts[0], "Microsoft.WindowsTerminal") {
+		return ""
+	}
+	return parts[0] + "_" + parts[len(parts)-1]
+}
+
+// mergeWSLEnv appends names to WSLENV (keeping existing entries and flags) so
+// that variables set by the Windows launcher reach the WSL process.
+func mergeWSLEnv(env []string, names ...string) []string {
+	current := ""
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(key, "WSLENV") {
+			current = value
+			continue
+		}
+		out = append(out, entry)
+	}
+	present := make(map[string]bool)
+	for _, part := range strings.Split(current, ":") {
+		name, _, _ := strings.Cut(part, "/")
+		present[strings.ToLower(name)] = true
+	}
+	for _, name := range names {
+		if present[strings.ToLower(name)] {
+			continue
+		}
+		if current != "" {
+			current += ":"
+		}
+		current += name
+		present[strings.ToLower(name)] = true
+	}
+	return append(out, "WSLENV="+current)
 }

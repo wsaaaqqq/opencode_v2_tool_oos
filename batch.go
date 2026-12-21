@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -9,12 +10,23 @@ import (
 const bulkOpenConfirmLimit = 5
 
 type sessionBatch struct {
-	action    string // open or delete
+	action    string // open, delete, purge, cleanup or restore
 	targets   []Session
 	done      int
 	succeeded int
 	failed    map[string]bool
 	firstErr  string
+	removed   []string // IDs to drop from the list once, at the end
+
+	// Resolve the service once per batch instead of once per session.
+	serviceOnce sync.Once
+	service     *serviceState
+	serviceErr  error
+}
+
+func (b *sessionBatch) openCodeService() (*serviceState, error) {
+	b.serviceOnce.Do(func() { b.service, b.serviceErr = ensureService() })
+	return b.service, b.serviceErr
 }
 
 type batchItemDoneMsg struct {
@@ -26,6 +38,7 @@ type batchItemDoneMsg struct {
 func (m *model) cancelConfirmation() {
 	m.pendingAction = ""
 	m.pendingTargets = nil
+	m.pendingAll = false
 }
 
 func sameTargets(a, b []Session) bool {
@@ -45,17 +58,39 @@ func sameTargets(a, b []Session) bool {
 }
 
 func (m *model) requestAction(action string) tea.Cmd {
-	targets := m.actionTargets()
+	var targets []Session
+	allResults := false
+	switch action {
+	case "cleanup", "purge":
+		allResults = m.allResultsTarget()
+		if allResults && (!m.sessionsDone || !m.msgsDone) {
+			m.cancelConfirmation()
+			m.notice = "Results are still loading; wait before acting on all results"
+			m.noticeOK = false
+			return nil
+		}
+		targets = m.cleanupTargets()
+	case "restore":
+		targets = m.restoreTargets()
+		if len(targets) == 0 {
+			m.notice = "Select a session to restore"
+			m.noticeOK = false
+			return nil
+		}
+	default:
+		targets = m.actionTargets()
+	}
 	if len(targets) == 0 {
 		m.cancelConfirmation()
 		return nil
 	}
-	needsConfirm := action == "delete" || len(targets) > bulkOpenConfirmLimit
+	needsConfirm := action == "delete" || action == "cleanup" || action == "purge" || len(targets) > bulkOpenConfirmLimit
 	if needsConfirm {
-		if m.pendingAction != action || !sameTargets(targets, m.pendingTargets) {
+		if m.pendingAction != action || !sameTargets(targets, m.pendingTargets) || m.pendingAll != allResults {
 			// Freeze the set being confirmed, not a slice into a changing list.
 			m.pendingAction = action
 			m.pendingTargets = append([]Session(nil), targets...)
+			m.pendingAll = allResults
 			return nil
 		}
 		targets = m.pendingTargets
@@ -72,9 +107,27 @@ func (m *model) requestAction(action string) tea.Cmd {
 // progress and failure handling. Commands never read the mutable model.
 func nextBatchItemCmd(batch *sessionBatch) tea.Cmd {
 	s := batch.targets[batch.done]
-	run := openSessionBg
-	if batch.action == "delete" {
-		run = func(s Session) error { return DeleteSession(s.ID, s.Directory) }
+	var run func(Session) error
+	switch batch.action {
+	case "delete", "purge":
+		run = func(s Session) error {
+			st, err := batch.openCodeService()
+			if err != nil {
+				return DeleteSession(s.ID, s.Directory)
+			}
+			return deleteSessionWith(st, s.ID, s.Directory)
+		}
+	case "cleanup", "restore":
+		archived := batch.action == "cleanup"
+		run = func(s Session) error {
+			st, err := batch.openCodeService()
+			if err != nil {
+				return err
+			}
+			return archiveSessionWith(st, s.ID, archived)
+		}
+	default:
+		run = openSessionBg
 	}
 	return batchItemCmd(batch.action, s, run)
 }
@@ -98,8 +151,10 @@ func (m *model) finishBatchItem(msg batchItemDoneMsg) tea.Cmd {
 	} else {
 		b.succeeded++
 		delete(m.markedIDs, msg.id)
-		if b.action == "delete" {
-			m.removeSession(msg.id)
+		if b.action != "open" {
+			// Defer the list rebuild: one refilter after the whole batch
+			// instead of one per session.
+			b.removed = append(b.removed, msg.id)
 		}
 	}
 	b.done++
@@ -107,9 +162,12 @@ func (m *model) finishBatchItem(msg batchItemDoneMsg) tea.Cmd {
 		return nextBatchItemCmd(b)
 	}
 
-	verb := "Opened"
-	if b.action == "delete" {
-		verb = "Deleted"
+	verb := map[string]string{
+		"open": "Opened", "delete": "Deleted", "purge": "Deleted",
+		"cleanup": "Archived", "restore": "Restored",
+	}[b.action]
+	if verb == "" {
+		verb = "Finished"
 	}
 	m.notice = fmt.Sprintf("%s: %d succeeded, %d failed", verb, b.succeeded, len(b.failed))
 	m.noticeOK = len(b.failed) == 0
@@ -117,18 +175,20 @@ func (m *model) finishBatchItem(msg batchItemDoneMsg) tea.Cmd {
 	if len(b.failed) > 0 {
 		m.markedIDs = b.failed
 		m.notice += "; " + b.firstErr
-		// Keep failed items selected for retry; no fallback to the cursor.
-		m.refilter(m.focusedID())
 	}
+	m.removeSessions(b.removed)
 	m.batch = nil
 	return nil
 }
 
 func (m model) batchStatus() string {
 	b := m.batch
-	verb := "Opening"
-	if b.action == "delete" {
-		verb = "Deleting"
+	verb := map[string]string{
+		"open": "Opening", "delete": "Deleting", "purge": "Deleting",
+		"cleanup": "Archiving", "restore": "Restoring",
+	}[b.action]
+	if verb == "" {
+		verb = "Working"
 	}
 	return fmt.Sprintf("%s %d/%d (%d succeeded, %d failed)",
 		verb, b.done+1, len(b.targets), b.succeeded, len(b.failed))

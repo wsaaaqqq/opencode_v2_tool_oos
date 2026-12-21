@@ -1,3 +1,15 @@
+## v1.2.0 — Cleanup and archive views
+
+- `oos -c` finds disposable sessions (empty, or one short exchange older than a week). `Ctrl+D` twice moves them to OpenCode's archive instead of deleting them.
+- `oos -cc` lists archived sessions. `Enter` restores them and `Ctrl+D` twice permanently deletes them.
+- Both views reuse the search UI with keyword filtering, Shift+↑/↓ multi-selection and no initial selection. With nothing selected, `Ctrl+D` covers all query results after showing their count.
+- Acting on all results is blocked until loading finishes, and `Esc` cancels a pending confirmation.
+- `oos s [N]` opens the N most recently used project directories (default 6) in separate terminals, like the `wall` command. Each tab is titled with the project name.
+- ↑/↓ past the first or last row clears the selection; moving again wraps to the other end.
+- Batch open/archive/delete resolve the OpenCode service once and update the result list once at the end, instead of after every session.
+- Reuse the Windows Terminal edition that hosts the console even when it was not started by `wt.exe` (for example, CMD opened with Windows Terminal as the default terminal application). Stable, Preview and Canary are distinguished.
+- Write terminal-launch diagnostics to `oos-debug.log` in the platform temp directory when opening sessions.
+
 ## v1.1.2 — Terminal resume and session titles
 
 - Reuse the current Windows Terminal edition, including Preview, when opening a session. If a launcher cannot be identified, a single session opens in the current terminal and returns to search on exit.

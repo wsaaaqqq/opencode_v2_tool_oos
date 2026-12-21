@@ -106,6 +106,35 @@ func TestShiftSelectionBoundariesAndScrolling(t *testing.T) {
 	assertMarked(t, m, "ses_0")
 }
 
+func TestArrowNavigationClearsSelectionAtEdgesThenWraps(t *testing.T) {
+	for _, mode := range []viewMode{modeSearch, modeCleanup, modeTrash} {
+		m := selectionModel(5, 0)
+		m.mode = mode
+		m, _ = press(m, tea.KeyUp)
+		if m.cursor != -1 {
+			t.Fatalf("%v: Up at the top should clear the selection, cursor=%d", mode, m.cursor)
+		}
+		m, _ = press(m, tea.KeyUp)
+		if m.cursor != 4 {
+			t.Fatalf("%v: Up with no selection should wrap to the bottom, cursor=%d", mode, m.cursor)
+		}
+		m, _ = press(m, tea.KeyDown)
+		if m.cursor != -1 {
+			t.Fatalf("%v: Down at the bottom should clear the selection, cursor=%d", mode, m.cursor)
+		}
+		m, _ = press(m, tea.KeyDown)
+		if m.cursor != 0 {
+			t.Fatalf("%v: Down with no selection should resume at the top, cursor=%d", mode, m.cursor)
+		}
+	}
+	empty := selectionModel(0, -1)
+	empty, _ = press(empty, tea.KeyDown)
+	empty, _ = press(empty, tea.KeyUp)
+	if empty.cursor != -1 {
+		t.Fatalf("empty list cursor = %d", empty.cursor)
+	}
+}
+
 func TestOrdinaryNavigationRestoresSingleSelection(t *testing.T) {
 	for _, key := range []tea.KeyType{tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd} {
 		t.Run(key.String(), func(t *testing.T) {
@@ -264,8 +293,8 @@ func TestBatchProgressFailuresAndRetry(t *testing.T) {
 			if cmd == nil || m.batch.done != 1 || m.batch.succeeded != 1 {
 				t.Fatal("did not advance one item at a time")
 			}
-			if (sessionIndex(m.sessions, "ses_0") < 0) != (action == "delete") {
-				t.Fatal("incorrect session removal")
+			if sessionIndex(m.sessions, "ses_0") < 0 {
+				t.Fatal("the list must not be rebuilt before the batch finishes")
 			}
 			m, _ = updateModel(m, batchItemDoneMsg{action: action, id: "ses_1", err: errors.New("test failure")})
 			if !strings.Contains(m.batchStatus(), "1 failed") {
@@ -276,6 +305,13 @@ func TestBatchProgressFailuresAndRetry(t *testing.T) {
 				t.Fatalf("incorrect batch completion: %q", m.notice)
 			}
 			assertMarked(t, m, "ses_1")
+			if action == "open" {
+				if sessionIndex(m.sessions, "ses_0") < 0 {
+					t.Fatal("opening must not remove sessions")
+				}
+			} else if sessionIndex(m.sessions, "ses_0") >= 0 || sessionIndex(m.sessions, "ses_2") >= 0 {
+				t.Fatal("the list was not cleaned up once at the end")
+			}
 			if sessionIndex(m.sessions, "ses_1") < 0 {
 				t.Fatal("failed delete removed its session")
 			}

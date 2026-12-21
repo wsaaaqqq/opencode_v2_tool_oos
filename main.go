@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var version = "1.1.2"
+var version = "1.2.0"
 
 func main() {
 	args := os.Args[1:]
@@ -39,6 +39,7 @@ func run(args []string) error {
 	var dbFile, sessionID string
 	printMode := false
 	monitor := false
+	mode := modeSearch
 	var positional []string
 
 	for i := 0; i < len(args); i++ {
@@ -51,6 +52,10 @@ func run(args []string) error {
 			dbFile = args[i]
 		case "--print":
 			printMode = true
+		case "-c", "--cleanup":
+			mode = modeCleanup
+		case "-cc", "--archive":
+			mode = modeTrash
 		case "-m":
 			monitor = true
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
@@ -76,11 +81,20 @@ func run(args []string) error {
 		return runMonitor(dbFile, sessionID)
 	}
 
+	if mode == modeSearch && !printMode {
+		if count, ok, err := parseSpawnArgs(positional); ok {
+			if err != nil {
+				return err
+			}
+			return runSpawn(dbFile, count)
+		}
+	}
+
 	query := strings.Join(positional, " ")
 	if printMode {
-		return runPrint(dbFile, query, 30)
+		return runPrint(dbFile, query, 30, mode)
 	}
-	_, err = runTUI(dbFile, query)
+	_, err = runTUI(dbFile, query, mode)
 	return err
 }
 
@@ -100,6 +114,9 @@ func printUsage() {
 Usage:
   oos [keywords...]          interactive search
   oos -m [sessionID]         live monitor (all sessions when ID omitted)
+  oos s [N]                  open the N most recent projects (default 6)
+  oos -c                     cleanup candidates; Ctrl+D moves them to archive
+  oos -cc                    archived sessions; Enter restores, Ctrl+D deletes
   oos --print [keywords...]  print matching sessions and exit
   oos --db <path>            use a specific database
   oos -v                     show version
@@ -109,8 +126,17 @@ Usage:
 Keywords are space-separated AND terms. Prefix a term with ! to exclude it.`)
 }
 
-func runPrint(dbFile, query string, limit int) error {
-	sessions, err := LoadSessions(dbFile, 0)
+func runPrint(dbFile, query string, limit int, mode viewMode) error {
+	var sessions []Session
+	var err error
+	switch mode {
+	case modeCleanup:
+		sessions, err = LoadCleanupCandidates(dbFile)
+	case modeTrash:
+		sessions, err = LoadArchivedSessions(dbFile)
+	default:
+		sessions, err = LoadSessions(dbFile, 0)
+	}
 	if err != nil {
 		return err
 	}
@@ -127,11 +153,15 @@ func runPrint(dbFile, query string, limit int) error {
 		}
 		text := findBestMsg(s.FirstUserMsg, msgs[s.ID], filter.Include)
 		text = oneLine(text)
+		category := ""
+		if s.Category != "" {
+			category = "[" + s.Category + "] "
+		}
 		fmt.Printf("%s\t%s\t%s\t%s\n",
 			time.UnixMilli(s.TimeUpdated).Format("2006-01-02 15:04"),
 			displayProjectPath(s.Directory),
 			s.Title,
-			truncateCols(text, 120),
+			truncateCols(category+text, 120),
 		)
 	}
 	fmt.Fprintf(os.Stderr, "%d matches\n", len(filtered))
